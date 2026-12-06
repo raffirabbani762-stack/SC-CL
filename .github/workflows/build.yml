@@ -10,9 +10,16 @@ jobs:
       - name: Patch CMake & Build SC-CL
         run: |
           $scCmake = "llvm-14.0.0.src\tools\clang\tools\extra\SC-CL\CMakeLists.txt"
-          $txt = Get-Content $scCmake -Raw
-          $txt = $txt -replace "add_custom_command\(TARGET Include/Version/", "add_custom_target(`"Include/Version/`" ALL)`nadd_custom_command(TARGET Include/Version/"
-          Set-Content $scCmake $txt
+          $lines = Get-Content $scCmake
+          $out = @()
+          foreach ($l in $lines) {
+            if ($l -match "Include/Version/") {
+              $out += "add_custom_target(`"IncludeVersion`" ALL)"
+            } else {
+              $out += $l
+            }
+          }
+          Set-Content $scCmake $out
           New-Item -ItemType Directory -Force -Path "llvm-14.0.0.src\build"
           cd "llvm-14.0.0.src\build"
           cmake .. -G Ninja "-DCMAKE_BUILD_TYPE=MinSizeRel" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" "-DLLVM_TARGETS_TO_BUILD=X86" "-DLLVM_INCLUDE_TESTS=OFF" "-DLLVM_INCLUDE_EXAMPLES=OFF" "-DLLVM_INCLUDE_BENCHMARKS=OFF"
