@@ -9,14 +9,15 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
       - name: Build SC-CL Compiler
         run: |
-          cd llvm-14.0.0.src
-          cmake . -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          mkdir llvm-14.0.0.src\build
+          cd llvm-14.0.0.src\build
+          cmake .. -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DLLVM_TARGETS_TO_BUILD=X86 -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF
           cmake --build . --target SC-CL
       - name: Download Headers & Compile CSC
         run: |
           curl -L https://github.com -o sample.zip
           Expand-Archive sample.zip -DestinationPath sample
-          $exe = Get-ChildItem -Path llvm-14.0.0.src -Filter SC-CL.exe -Recurse | Select-Object -First 1 -ExpandProperty FullName
+          $exe = Get-ChildItem -Path llvm-14.0.0.src\build -Filter SC-CL.exe -Recurse | Select-Object -First 1 -ExpandProperty FullName
           & $exe -target=GTAV -platform=PS4 -name=PoliceBodyguards -out-dir=. -I .\sample\SC-CL-SampleProject-main\include main.c
       - name: Upload Finished CSC
         uses: actions/upload-artifact@v4
