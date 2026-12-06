@@ -7,18 +7,34 @@ jobs:
       - uses: actions/checkout@v4
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1
-      - name: Patch CMake & Build SC-CL
+      - name: Cache LLVM Build
+        id: cache-llvm
+        uses: actions/cache@v4
+        with:
+          path: llvm-14.0.0.src/build
+          key: sc-cl-llvm14-win-v1
+      - name: Patch SC-CL Sources & Build
         run: |
-          $scCmake = "llvm-14.0.0.src\tools\clang\tools\extra\SC-CL\CMakeLists.txt"
+          $scDir = "llvm-14.0.0.src\tools\clang\tools\extra\SC-CL"
+          $scCmake = "$scDir\CMakeLists.txt"
           (Get-Content $scCmake -Raw) -replace "add_custom_command\(", "message(STATUS " | Set-Content $scCmake
+          Get-ChildItem -Path $scDir -Recurse -Include *.cpp,*.h,*.hpp | ForEach-Object {
+            $c = Get-Content $_.FullName -Raw
+            if ($c -match "experimental/filesystem" -or $c -match "experimental\\filesystem") {
+              $c = $c -replace "<experimental/filesystem>", "<filesystem>"
+              $c = $c -replace "<experimental\\filesystem>", "<filesystem>"
+              $c = $c -replace "std::experimental::filesystem", "std::filesystem"
+              Set-Content $_.FullName $c
+            }
+          }
           New-Item -ItemType Directory -Force -Path "llvm-14.0.0.src\build"
           cd "llvm-14.0.0.src\build"
-          cmake .. -G Ninja "-DCMAKE_BUILD_TYPE=MinSizeRel" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" "-DLLVM_TARGETS_TO_BUILD=X86" "-DLLVM_INCLUDE_TESTS=OFF" "-DLLVM_INCLUDE_EXAMPLES=OFF" "-DLLVM_INCLUDE_BENCHMARKS=OFF"
+          cmake .. -G Ninja "-DCMAKE_BUILD_TYPE=MinSizeRel" "-DCMAKE_CXX_STANDARD=17" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" "-DLLVM_TARGETS_TO_BUILD=X86" "-DLLVM_INCLUDE_TESTS=OFF" "-DLLVM_INCLUDE_EXAMPLES=OFF" "-DLLVM_INCLUDE_BENCHMARKS=OFF"
           cmake --build . --target SC-CL
       - name: Download Headers & Compile CSC
         run: |
           curl -L https://github.com -o sample.zip
-          Expand-Archive sample.zip -DestinationPath sample
+          Expand-Archive sample.zip -DestinationPath sample -Force
           $exe = Get-ChildItem -Path llvm-14.0.0.src\build -Filter SC-CL.exe -Recurse | Select-Object -First 1 -ExpandProperty FullName
           & $exe -target=GTAV -platform=PS4 -name=PoliceBodyguards -out-dir=. -I .\sample\SC-CL-SampleProject-main\include main.c
       - name: Upload Finished CSC
