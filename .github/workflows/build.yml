@@ -2,7 +2,7 @@ name: Build GTA5 PS4 CSC
 on: [workflow_dispatch]
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - name: Patch & Build SC-CL
