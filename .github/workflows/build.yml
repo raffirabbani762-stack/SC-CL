@@ -9,7 +9,7 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
       - name: Build SC-CL Compiler
         run: |
-          cmake -S llvm-14.0.0.src -B llvm-14.0.0.src/build -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel
+          cmake -S llvm-14.0.0.src -B llvm-14.0.0.src/build -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           cmake --build llvm-14.0.0.src/build --target SC-CL
       - name: Download Headers & Compile CSC
         run: |
