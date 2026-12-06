@@ -1,28 +1,99 @@
 name: Build GTA5 PS4 CSC
 on: [workflow_dispatch]
+
 jobs:
   build:
     runs-on: ubuntu-22.04
+    timeout-minutes: 90          # LLVM build can take a while
+
     steps:
-      - uses: actions/checkout@v4
-      - name: Patch & Build SC-CL
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake ninja-build \
+            git python3 zlib1g-dev
+
+      - name: Patch SC-CL sources
         run: |
           SC_DIR="llvm-14.0.0.src/tools/clang/tools/extra/SC-CL"
-          sed -i 's/add_custom_command(/message(STATUS /g' "$SC_DIR/CMakeLists.txt"
-          find "$SC_DIR" -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.hpp" \) -exec sed -i 's|<experimental/filesystem>|<filesystem>|g; s|<experimental\\filesystem>|<filesystem>|g; s|std::experimental::filesystem|std::filesystem|g' {} +
+
+          # 1. Kill the broken add_custom_command that caused "No TARGET ..." errors
+          if [ -f "$SC_DIR/CMakeLists.txt" ]; then
+            sed -i 's/add_custom_command(/message(STATUS "disabled custom command: /g' "$SC_DIR/CMakeLists.txt"
+          fi
+
+          # 2. experimental/filesystem → filesystem (C++17)
+          find "$SC_DIR" -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.hpp" \) \
+            -exec sed -i \
+              -e 's|<experimental/filesystem>|<filesystem>|g' \
+              -e 's|<experimental\\filesystem>|<filesystem>|g' \
+              -e 's|std::experimental::filesystem|std::filesystem|g' \
+              {} + || true
+
+      - name: Configure LLVM + SC-CL (out-of-source)
+        run: |
           mkdir -p llvm-14.0.0.src/build
           cd llvm-14.0.0.src/build
-          cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=17 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DLLVM_TARGETS_TO_BUILD=X86 -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF
-          make -j$(nproc) SC-CL
-      - name: Download Headers & Compile CSC
+
+          cmake .. \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_STANDARD=17 \
+            -DCMAKE_CXX_STANDARD_REQUIRED=ON \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_ENABLE_PROJECTS="clang;clang-tools-extra" \
+            -DLLVM_INCLUDE_TESTS=OFF \
+            -DLLVM_INCLUDE_EXAMPLES=OFF \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_TOOLS=OFF \
+            -DLLVM_ENABLE_ASSERTIONS=OFF
+
+      - name: Build only SC-CL
         run: |
-          curl -L https://github.com -o sample.zip
-          unzip -q sample.zip -d sample
+          cd llvm-14.0.0.src/build
+          ninja SC-CL
+
+      - name: Download official headers
+        run: |
+          curl -L -o sample.zip \
+            https://github.com/NativeFunction/SC-CL-SampleProject/archive/refs/heads/master.zip
+          unzip -q sample.zip
+          # Resulting folder is SC-CL-SampleProject-master
+
+      - name: Compile PoliceBodyguards.csc
+        run: |
           EXE=$(find llvm-14.0.0.src/build -name "SC-CL" -type f | head -n 1)
-          "$EXE" -target=GTAV -platform=PS4 -name=PoliceBodyguards -out-dir=. -I sample/SC-CL-SampleProject-main/include main.c
-      - name: Upload Finished CSC
+          if [ -z "$EXE" ]; then
+            echo "ERROR: SC-CL binary not found"
+            find llvm-14.0.0.src/build -name "*SC-CL*" || true
+            exit 1
+          fi
+          echo "Using compiler: $EXE"
+          "$EXE" --version || true
+
+          # Try PS4 first (your modified version may support it)
+          # If it fails, change -platform=PS4 → -platform=PS3
+          "$EXE" \
+            -target=GTAV \
+            -platform=PS4 \
+            -name=PoliceBodyguards \
+            -out-dir=. \
+            -I SC-CL-SampleProject-master/include \
+            -I SC-CL-SampleProject-master/include/GTAV \
+            main.c
+
+          ls -la *.csc || ls -la
+
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: PoliceBodyguards-CSC
-          path: PoliceBodyguards.csc
-          
+          path: |
+            PoliceBodyguards.csc
+            *.csc
+          if-no-files-found: warn
