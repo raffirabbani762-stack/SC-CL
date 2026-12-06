@@ -2,41 +2,24 @@ name: Build GTA5 PS4 CSC
 on: [workflow_dispatch]
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Setup MSVC
-        uses: ilammy/msvc-dev-cmd@v1
-      - name: Cache LLVM Build
-        id: cache-llvm
-        uses: actions/cache@v4
-        with:
-          path: llvm-14.0.0.src/build
-          key: sc-cl-llvm14-win-v1
-      - name: Patch SC-CL Sources & Build
+      - name: Patch & Build SC-CL
         run: |
-          $scDir = "llvm-14.0.0.src\tools\clang\tools\extra\SC-CL"
-          $scCmake = "$scDir\CMakeLists.txt"
-          (Get-Content $scCmake -Raw) -replace "add_custom_command\(", "message(STATUS " | Set-Content $scCmake
-          Get-ChildItem -Path $scDir -Recurse -Include *.cpp,*.h,*.hpp | ForEach-Object {
-            $c = Get-Content $_.FullName -Raw
-            if ($c -match "experimental/filesystem" -or $c -match "experimental\\filesystem") {
-              $c = $c -replace "<experimental/filesystem>", "<filesystem>"
-              $c = $c -replace "<experimental\\filesystem>", "<filesystem>"
-              $c = $c -replace "std::experimental::filesystem", "std::filesystem"
-              Set-Content $_.FullName $c
-            }
-          }
-          New-Item -ItemType Directory -Force -Path "llvm-14.0.0.src\build"
-          cd "llvm-14.0.0.src\build"
-          cmake .. -G Ninja "-DCMAKE_BUILD_TYPE=MinSizeRel" "-DCMAKE_CXX_STANDARD=17" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" "-DLLVM_TARGETS_TO_BUILD=X86" "-DLLVM_INCLUDE_TESTS=OFF" "-DLLVM_INCLUDE_EXAMPLES=OFF" "-DLLVM_INCLUDE_BENCHMARKS=OFF"
-          cmake --build . --target SC-CL
+          SC_DIR="llvm-14.0.0.src/tools/clang/tools/extra/SC-CL"
+          sed -i 's/add_custom_command(/message(STATUS /g' "$SC_DIR/CMakeLists.txt"
+          find "$SC_DIR" -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.hpp" \) -exec sed -i 's|<experimental/filesystem>|<filesystem>|g; s|<experimental\\filesystem>|<filesystem>|g; s|std::experimental::filesystem|std::filesystem|g' {} +
+          mkdir -p llvm-14.0.0.src/build
+          cd llvm-14.0.0.src/build
+          cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=17 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DLLVM_TARGETS_TO_BUILD=X86 -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF
+          make -j$(nproc) SC-CL
       - name: Download Headers & Compile CSC
         run: |
           curl -L https://github.com -o sample.zip
-          Expand-Archive sample.zip -DestinationPath sample -Force
-          $exe = Get-ChildItem -Path llvm-14.0.0.src\build -Filter SC-CL.exe -Recurse | Select-Object -First 1 -ExpandProperty FullName
-          & $exe -target=GTAV -platform=PS4 -name=PoliceBodyguards -out-dir=. -I .\sample\SC-CL-SampleProject-main\include main.c
+          unzip -q sample.zip -d sample
+          EXE=$(find llvm-14.0.0.src/build -name "SC-CL" -type f | head -n 1)
+          "$EXE" -target=GTAV -platform=PS4 -name=PoliceBodyguards -out-dir=. -I sample/SC-CL-SampleProject-main/include main.c
       - name: Upload Finished CSC
         uses: actions/upload-artifact@v4
         with:
