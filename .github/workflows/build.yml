@@ -15,24 +15,39 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential cmake ninja-build python3 zlib1g-dev
 
-      - name: Patch SC-CL sources
+      - name: Fix SC-CL CMakeLists (remove broken custom command)
         run: |
-          SC_DIR="llvm-14.0.0.src/tools/clang/tools/extra/SC-CL"
+          SC_CMAKE="llvm-14.0.0.src/tools/clang/tools/extra/SC-CL/CMakeLists.txt"
 
-          # Disable the broken add_custom_command
-          if [ -f "$SC_DIR/CMakeLists.txt" ]; then
-            sed -i 's/add_custom_command(/message(STATUS "disabled custom command: /g' "$SC_DIR/CMakeLists.txt"
-          fi
+          # Completely remove the broken add_custom_command block
+          # (it references a non-existent Version Selector exe and is broken)
+          python3 - << 'EOF'
+          import re
+          with open("llvm-14.0.0.src/tools/clang/tools/extra/SC-CL/CMakeLists.txt", "r") as f:
+              content = f.read()
 
-          # Fix experimental/filesystem → filesystem
-          find "$SC_DIR" -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.hpp" \) \
+          # Remove the entire add_custom_command(...) block
+          content = re.sub(
+              r'add_custom_command\s*\(.*?\)\s*',
+              '# add_custom_command removed (was broken)\n',
+              content,
+              flags=re.DOTALL
+          )
+
+          with open("llvm-14.0.0.src/tools/clang/tools/extra/SC-CL/CMakeLists.txt", "w") as f:
+              f.write(content)
+          print("CMakeLists.txt cleaned successfully")
+          EOF
+
+          # Also fix experimental/filesystem just in case
+          find llvm-14.0.0.src/tools/clang/tools/extra/SC-CL -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.hpp" \) \
             -exec sed -i \
               -e 's|<experimental/filesystem>|<filesystem>|g' \
               -e 's|<experimental\\filesystem>|<filesystem>|g' \
               -e 's|std::experimental::filesystem|std::filesystem|g' \
               {} + || true
 
-      - name: Configure (old-style LLVM layout)
+      - name: Configure (old-style layout)
         run: |
           mkdir -p llvm-14.0.0.src/build
           cd llvm-14.0.0.src/build
@@ -49,29 +64,25 @@ jobs:
             -DLLVM_INCLUDE_BENCHMARKS=OFF \
             -DLLVM_BUILD_TOOLS=ON
 
-          # IMPORTANT: Do NOT use LLVM_ENABLE_PROJECTS here.
-          # This tree already has clang inside tools/clang.
-
-      - name: Build SC-CL only
+      - name: Build SC-CL
         run: |
           cd llvm-14.0.0.src/build
           ninja SC-CL
 
-      - name: Download official headers
+      - name: Download headers
         run: |
-          curl -L -o sample.zip \
-            https://github.com/NativeFunction/SC-CL-SampleProject/archive/refs/heads/master.zip
+          curl -L -o sample.zip https://github.com/NativeFunction/SC-CL-SampleProject/archive/refs/heads/master.zip
           unzip -q sample.zip
 
-      - name: Compile PoliceBodyguards.csc
+      - name: Compile CSC
         run: |
           EXE=$(find llvm-14.0.0.src/build -name "SC-CL" -type f | head -n 1)
           if [ -z "$EXE" ]; then
-            echo "SC-CL binary not found!"
+            echo "SC-CL not found"
             find llvm-14.0.0.src/build -name "*SC*" || true
             exit 1
           fi
-          echo "Using: $EXE"
+          echo "Compiler: $EXE"
 
           "$EXE" \
             -target=GTAV \
@@ -82,11 +93,13 @@ jobs:
             -I SC-CL-SampleProject-master/include/GTAV \
             main.c
 
-          ls -la *.csc || ls -la
+          ls -la *.csc || true
 
-      - name: Upload artifact
+      - name: Upload
         uses: actions/upload-artifact@v4
         with:
           name: PoliceBodyguards-CSC
           path: |
-            Police
+            PoliceBodyguards.csc
+            *.csc
+          if-no-files-found: warn
